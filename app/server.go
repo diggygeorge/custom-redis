@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"strconv"
 )
 
 func main() {
@@ -40,7 +41,7 @@ func main() {
 
 				if isEcho {
 					//fmt.Printf("Echo command received: %s\n", command)
-					resp := []byte(command + "\r\n")
+					resp := []byte("$" + strconv.Itoa(len(command)) + "\r\n" + command + "\r\n")
 					c.Write(resp)
 					isEcho = false
 					continue

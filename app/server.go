@@ -14,6 +14,8 @@ func main() {
 		os.Exit(1)
 	}
 
+	isEcho := false
+
 	defer l.Close()
 
 	for {
@@ -27,18 +29,34 @@ func main() {
 			for {
 				b := make([]byte, 4096)
 				n, err := c.Read(b)
-				if err != nil || string(b[:n]) == "q" {
-					fmt.Println("Connection quit!")
-					resp := []byte("quit")
-					c.Write(resp)
+				command := string(b[:n])
+				fmt.Printf(command + "\n")
 
+				if err != nil {
+					fmt.Printf("Quit\n")
+					fmt.Printf("Error: %s\n", err.Error())
 					return
 				}
 
-				//fmt.Printf("Buffer: %s\n", b)
-				resp := []byte("+PONG\r\n")
-				c.Write(resp)
+				if isEcho {
+					//fmt.Printf("Echo command received: %s\n", command)
+					resp := []byte(command + "\r\n")
+					c.Write(resp)
+					isEcho = false
+					continue
+				} else if command == "q" {
+					fmt.Println("Connection quit!\n")
+					return
+				}
+
+				if command == "PING" {
+					resp := []byte("PONG\r\n")
+					c.Write(resp)
+				} else if command == "ECHO" {
+					isEcho = true
+				}
 			}
+
 		}(conn)
 	}
 }

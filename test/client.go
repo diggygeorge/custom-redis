@@ -6,6 +6,30 @@ import (
 	"os"
 )
 
+type Queue struct {
+	Elements []int
+	size     int
+}
+
+func (q *Queue) append(num int) {
+	q.Elements = append(q.Elements, num)
+	q.size++
+}
+
+func (q *Queue) pop() int {
+	if len(q.Elements) > 0 {
+		num := q.Elements[0]
+		q.Elements = q.Elements[:1]
+		q.size--
+		return num
+	}
+	return -1
+}
+
+func (q *Queue) getSize() int {
+	return q.size
+}
+
 func main() {
 	conn, err := net.Dial("tcp", ":6379")
 
@@ -17,31 +41,38 @@ func main() {
 	defer conn.Close()
 
 	fmt.Println("Connection to port 6379 success!")
+	queue := Queue{}
 	var str string
+
 	for {
-		fmt.Print("custom-redis> ")
+		if queue.getSize() == 0 {
+			fmt.Print("custom-redis> ")
+		}
 		// Note: Does multiple scans for multiple words
 		fmt.Scan(&str)
 
 		b := []byte(str)
-		_, err := conn.Write(b)
+		n, err := conn.Write(b)
 		if err != nil {
 			fmt.Println("Server is out!")
 			break
 		}
 		//fmt.Printf("%d bytes written to port buffer!\n", n)
-
-		read_b := make([]byte, 64)
-		new, err := conn.Read(read_b)
-		if err != nil {
-			continue
+		if string(b) != "ECHO" {
+			queue.append(n)
+			read_b := make([]byte, 64)
+			new, err := conn.Read(read_b)
+			if err != nil {
+				continue
+			}
+			//fmt.Printf("%d bytes read from port buffer: ", new)
+			str := string(read_b[:new])
+			if str == "quit" {
+				break
+			}
+			fmt.Println(str)
+			queue.pop()
 		}
-		//fmt.Printf("%d bytes read from port buffer!\n", new)
-		str := string(read_b[:new])
-		if str == "quit" {
-			break
-		}
-		fmt.Println(str)
 	}
 
 }

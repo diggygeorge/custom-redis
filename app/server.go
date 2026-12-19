@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type StringType int
@@ -140,16 +141,42 @@ func main() {
 					reply(c, commandArr[1], Bulk)
 				} else if commandArr[0] == "SET" {
 					if len(commandArr) < 3 {
-						reply(c, "Need 3 parameters", Other)
-					}
-					key := commandArr[1]
-					value := commandArr[2]
-
-					m[key] = value
-					reply(c, "OK", Simple)
-				} else if commandArr[0] == "GET" {
-					if len(commandArr) < 2 {
 						reply(c, "Need 2 parameters", Other)
+					} else {
+						key := commandArr[1]
+						value := commandArr[2]
+
+						m[key] = value
+
+						if len(commandArr) == 5 {
+							timeLabel := strings.ToUpper(commandArr[3])
+							timeAmount, err := strconv.Atoi(commandArr[4])
+							if err != nil {
+								reply(c, "Error parsing time value", Other)
+							}
+
+							if timeLabel == "EX" {
+								// seconds
+								timeAmount *= 1000
+							} else if timeLabel != "PX" {
+								// other case
+								reply(c, "Error parsing time label", Other)
+							}
+
+							go func() {
+								time.Sleep(time.Duration(timeAmount) * time.Millisecond)
+								delete(m, key)
+							}()
+
+						} else {
+							reply(c, "Need 2 or 4 parameters", Other)
+						}
+
+						reply(c, "OK", Simple)
+					}
+				} else if commandArr[0] == "GET" {
+					if len(commandArr) != 2 {
+						reply(c, "Need 1 parameter", Other)
 					}
 					key := commandArr[1]
 

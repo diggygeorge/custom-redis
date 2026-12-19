@@ -8,6 +8,15 @@ import (
 	"strings"
 )
 
+type StringType int
+
+const (
+	Null StringType = iota
+	Bulk
+	Simple
+	Other
+)
+
 func parseCommand(command string) ([]string, error) {
 	// returns parsed array of command + parameters
 
@@ -65,6 +74,20 @@ func parseCommand(command string) ([]string, error) {
 	return res, nil
 }
 
+func reply(c net.Conn, resp string, t StringType) {
+
+	switch t {
+	case Bulk:
+		c.Write([]byte("$" + strconv.Itoa((len(resp))) + "\r\n" + resp + "\r\n"))
+	case Simple:
+		c.Write([]byte("+" + resp + "\r\n"))
+	case Null:
+		c.Write([]byte("-1\r\n"))
+	default:
+		c.Write([]byte(resp + "\r\n"))
+	}
+}
+
 func main() {
 
 	l, err := net.Listen("tcp", ":6379")
@@ -106,44 +129,38 @@ func main() {
 
 				if err != nil {
 					fmt.Printf("Error parsing command: %s", err.Error())
-					c.Write([]byte("Unknown\r\n"))
+					reply(c, "Unknown", Other)
 					continue
 				}
 				if commandArr[0] == "q" {
-					resp := []byte("q")
-					c.Write(resp)
+					reply(c, "q", Other)
 				} else if commandArr[0] == "PING" {
-					resp := []byte("+PONG\r\n")
-					c.Write(resp)
+					reply(c, "PONG", Simple)
 				} else if strings.ToLower(commandArr[0]) == "echo" {
-					resp := []byte("$" + strconv.Itoa(len(commandArr[1])) + "\r\n" + commandArr[1] + "\r\n")
-					c.Write(resp)
+					reply(c, commandArr[1], Bulk)
 				} else if commandArr[0] == "SET" {
 					if len(commandArr) < 3 {
-						c.Write([]byte("Need 3 parameters\r\n"))
+						reply(c, "Need 3 parameters", Other)
 					}
 					key := commandArr[1]
 					value := commandArr[2]
 
 					m[key] = value
-					resp := []byte("+OK\r\n")
-					c.Write(resp)
+					reply(c, "OK", Simple)
 				} else if commandArr[0] == "GET" {
 					if len(commandArr) < 2 {
-						c.Write([]byte("Need 2 parameters\r\n"))
+						reply(c, "Need 2 parameters", Other)
 					}
 					key := commandArr[1]
 
 					value, ok := m[key]
 					if ok == false {
-						resp := []byte("-1\r\n")
-						c.Write(resp)
+						reply(c, "", Null)
 					} else {
-						resp := []byte("$" + strconv.Itoa((len(value))) + "\r\n" + value + "\r\n")
-						c.Write(resp)
+						reply(c, value, Bulk)
 					}
 				} else {
-					c.Write([]byte("Excluded\r\n"))
+					reply(c, "Excluded", Other)
 				}
 			}
 

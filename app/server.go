@@ -73,6 +73,8 @@ func main() {
 		os.Exit(1)
 	}
 
+	m := make(map[string]string)
+
 	defer l.Close()
 
 	for {
@@ -94,7 +96,7 @@ func main() {
 				}
 
 				rawCommand := string(b[:n])
-				fmt.Printf(rawCommand + "\n")
+				// fmt.Printf(rawCommand + "\n")
 
 				// parse command
 				// example: *2\r\n$4\r\nECHO\r\n$3\r\nhey\r\n -> [ECHO, hey]
@@ -116,6 +118,30 @@ func main() {
 				} else if strings.ToLower(commandArr[0]) == "echo" {
 					resp := []byte("$" + strconv.Itoa(len(commandArr[1])) + "\r\n" + commandArr[1] + "\r\n")
 					c.Write(resp)
+				} else if commandArr[0] == "SET" {
+					if len(commandArr) < 3 {
+						c.Write([]byte("Need 3 parameters\r\n"))
+					}
+					key := commandArr[1]
+					value := commandArr[2]
+
+					m[key] = value
+					resp := []byte("+OK\r\n")
+					c.Write(resp)
+				} else if commandArr[0] == "GET" {
+					if len(commandArr) < 2 {
+						c.Write([]byte("Need 2 parameters\r\n"))
+					}
+					key := commandArr[1]
+
+					value, ok := m[key]
+					if ok == false {
+						resp := []byte("-1\r\n")
+						c.Write(resp)
+					} else {
+						resp := []byte("$" + strconv.Itoa((len(value))) + "\r\n" + value + "\r\n")
+						c.Write(resp)
+					}
 				} else {
 					c.Write([]byte("Excluded\r\n"))
 				}

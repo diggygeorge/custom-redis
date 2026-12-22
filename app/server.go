@@ -88,7 +88,7 @@ func reply(c net.Conn, resp string, t StringType) {
 	case Simple:
 		c.Write([]byte("+" + resp + "\r\n"))
 	case Null:
-		c.Write([]byte("-1\r\n"))
+		c.Write([]byte("$-1\r\n"))
 	default:
 		c.Write([]byte(resp + "\r\n"))
 	}

@@ -18,6 +18,11 @@ const (
 	Other
 )
 
+type Value struct {
+	val   string
+	timer *time.Timer
+}
+
 func parseCommand(command string) ([]string, error) {
 	// returns parsed array of command + parameters
 
@@ -97,7 +102,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	m := make(map[string]string)
+	m := make(map[string]*Value)
 
 	defer l.Close()
 
@@ -127,6 +132,8 @@ func main() {
 				// example 2: *3\r\n$3\r\nSET\r\n$1\r\nA\r\n$5\r\nhello\r\n -> [SET, A, hello]
 
 				commandArr, err := parseCommand(rawCommand)
+				fmt.Println(commandArr)
+				fmt.Printf("Length: %d\n", len(commandArr))
 
 				if err != nil {
 					fmt.Printf("Error parsing command: %s", err.Error())
@@ -140,13 +147,21 @@ func main() {
 				} else if strings.ToLower(commandArr[0]) == "echo" {
 					reply(c, commandArr[1], Bulk)
 				} else if commandArr[0] == "SET" {
-					if len(commandArr) < 3 {
+					if len(commandArr) != 3 && len(commandArr) != 5 {
 						reply(c, "Need 2 parameters", Other)
 					} else {
 						key := commandArr[1]
 						value := commandArr[2]
 
-						m[key] = value
+						// timer with arbitrary value, if no EX or PX key then no behavior set after channel fires
+						_, found := m[key]
+						if !(found) {
+							newValue := Value{value, time.NewTimer(1 * time.Second)}
+							m[key] = &newValue
+						} else {
+							v := m[key]
+							v.val = value
+						}
 
 						if len(commandArr) == 5 {
 							timeLabel := strings.ToUpper(commandArr[3])
@@ -164,12 +179,22 @@ func main() {
 							}
 
 							go func() {
-								time.Sleep(time.Duration(timeAmount) * time.Millisecond)
+
+								stop := m[key].timer.Stop()
+
+								if stop {
+									fmt.Printf("Existing timer for Key %s stopped.\n", key)
+								}
+
+								value := m[key]
+
+								value.timer = time.NewTimer(time.Duration(timeAmount) * time.Millisecond)
+
+								<-value.timer.C
+								fmt.Printf("Existing key %s deleted.\n", key)
 								delete(m, key)
 							}()
 
-						} else {
-							reply(c, "Need 2 or 4 parameters", Other)
 						}
 
 						reply(c, "OK", Simple)
@@ -184,7 +209,7 @@ func main() {
 					if ok == false {
 						reply(c, "", Null)
 					} else {
-						reply(c, value, Bulk)
+						reply(c, value.val, Bulk)
 					}
 				} else {
 					reply(c, "Excluded", Other)

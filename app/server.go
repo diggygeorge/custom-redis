@@ -1,6 +1,7 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"net"
 	"os"
@@ -15,6 +16,7 @@ const (
 	Null StringType = iota
 	Bulk
 	Simple
+	Array
 	Other
 )
 
@@ -84,12 +86,22 @@ func reply(c net.Conn, resp string, t StringType) {
 
 	switch t {
 	case Bulk:
-		c.Write([]byte("$" + strconv.Itoa((len(resp))) + "\r\n" + resp + "\r\n"))
+		c.Write([]byte("$" + strconv.Itoa(len(resp)) + "\r\n" + resp + "\r\n"))
 	case Simple:
 		c.Write([]byte("+" + resp + "\r\n"))
 	case Null:
 		c.Write([]byte("$-1\r\n"))
-	default:
+	case Array:
+		respArr := strings.Split(resp, "\r\n")
+		str := "*"
+		str += strconv.Itoa(len(respArr)-1) + "\r\n"
+
+		for i := 0; i < len(respArr)-1; i++ {
+			str += "$" + strconv.Itoa(len(respArr[i])) + "\r\n" + respArr[i] + "\r\n"
+		}
+
+		c.Write([]byte(str))
+	case Other:
 		c.Write([]byte(resp + "\r\n"))
 	}
 }
@@ -102,7 +114,17 @@ func main() {
 		os.Exit(1)
 	}
 
-	m := make(map[string]*Value)
+	config := make(map[string]string)
+
+	// handle external flags
+	dir := flag.String("dir", "", "Working directory for persistence files")
+	dbfilename := flag.String("dbfilename", "", "RDB snapshot filename")
+	flag.Parse()
+
+	config["dir"] = *dir
+	config["dbfilename"] = *dbfilename
+
+	dict := make(map[string]*Value)
 
 	defer l.Close()
 
@@ -132,14 +154,15 @@ func main() {
 				// example 2: *3\r\n$3\r\nSET\r\n$1\r\nA\r\n$5\r\nhello\r\n -> [SET, A, hello]
 
 				commandArr, err := parseCommand(rawCommand)
-				fmt.Println(commandArr)
-				fmt.Printf("Length: %d\n", len(commandArr))
 
 				if err != nil {
 					fmt.Printf("Error parsing command: %s", err.Error())
 					reply(c, "Unknown", Other)
 					continue
 				}
+				commandLen := len(commandArr)
+				fmt.Println(commandArr)
+				fmt.Printf("Length: %d\n", commandLen)
 				if commandArr[0] == "q" {
 					reply(c, "q", Other)
 				} else if commandArr[0] == "PING" {
@@ -147,23 +170,23 @@ func main() {
 				} else if strings.ToLower(commandArr[0]) == "echo" {
 					reply(c, commandArr[1], Bulk)
 				} else if commandArr[0] == "SET" {
-					if len(commandArr) != 3 && len(commandArr) != 5 {
+					if commandLen != 3 && commandLen != 5 {
 						reply(c, "Need 2 parameters", Other)
 					} else {
 						key := commandArr[1]
 						value := commandArr[2]
 
 						// timer with arbitrary value, if no EX or PX key then no behavior set after channel fires
-						_, found := m[key]
+						_, found := dict[key]
 						if !(found) {
 							newValue := Value{value, time.NewTimer(1 * time.Second)}
-							m[key] = &newValue
+							dict[key] = &newValue
 						} else {
-							v := m[key]
+							v := dict[key]
 							v.val = value
 						}
 
-						if len(commandArr) == 5 {
+						if commandLen == 5 {
 							timeLabel := strings.ToUpper(commandArr[3])
 							timeAmount, err := strconv.Atoi(commandArr[4])
 							if err != nil {
@@ -180,19 +203,19 @@ func main() {
 
 							go func() {
 
-								stop := m[key].timer.Stop()
+								stop := dict[key].timer.Stop()
 
 								if stop {
 									fmt.Printf("Existing timer for Key %s stopped.\n", key)
 								}
 
-								value := m[key]
+								value := dict[key]
 
 								value.timer = time.NewTimer(time.Duration(timeAmount) * time.Millisecond)
 
 								<-value.timer.C
 								fmt.Printf("Existing key %s deleted.\n", key)
-								delete(m, key)
+								delete(dict, key)
 							}()
 
 						}
@@ -200,16 +223,44 @@ func main() {
 						reply(c, "OK", Simple)
 					}
 				} else if commandArr[0] == "GET" {
-					if len(commandArr) != 2 {
+					if commandLen != 2 {
 						reply(c, "Need 1 parameter", Other)
 					}
 					key := commandArr[1]
 
-					value, ok := m[key]
+					value, ok := dict[key]
 					if ok == false {
 						reply(c, "", Null)
 					} else {
 						reply(c, value.val, Bulk)
+					}
+				} else if commandArr[0] == "CONFIG" {
+					if commandLen < 3 {
+						reply(c, "Need more parameters", Other)
+					} else {
+						if commandArr[1] == "GET" {
+							resp := ""
+							for i := 2; i < commandLen; i++ {
+								key := commandArr[i]
+								value := config[key]
+								resp += key + "\r\n" + value + "\r\n"
+							}
+							fmt.Println(config)
+							fmt.Println("config get response: " + resp)
+							reply(c, resp, Array)
+
+						} else if commandArr[1] == "SET" {
+							for i := 2; i < commandLen; i += 2 {
+								if i+1 == commandLen {
+									reply(c, "Parameter missing value", Other)
+								}
+								config[commandArr[i]] = commandArr[i+1]
+							}
+							fmt.Println(config)
+							reply(c, "OK", Simple)
+						} else {
+							reply(c, "Need GET or SET as first parameter", Other)
+						}
 					}
 				} else {
 					reply(c, "Excluded", Other)

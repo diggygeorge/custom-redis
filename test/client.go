@@ -7,7 +7,14 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
+
+func getCurrentTime() time.Time {
+	now := time.Now()
+	//fmt.Printf("Time: %s\n", now)
+	return now
+}
 
 func parseSend(str string) string {
 
@@ -46,8 +53,8 @@ func main() {
 		} else {
 			os.Exit(1)
 		}
-
 		str = parseSend(str)
+		now1 := getCurrentTime()
 
 		// fmt.Println(str)
 
@@ -60,6 +67,8 @@ func main() {
 
 		read_b := make([]byte, 64)
 		new, err := conn.Read(read_b)
+		now2 := getCurrentTime()
+		fmt.Printf("Response Time: %d microseconds\n", now2.Sub(now1).Microseconds())
 		if err != nil {
 			continue
 		}
